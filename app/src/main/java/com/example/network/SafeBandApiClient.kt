@@ -31,6 +31,8 @@ data class BackendHealthStatus(
 class SafeBandApiClient(
     private val preferences: SafeBandPreferences
 ) {
+    private val firebaseClient = FirebaseBackendClient(preferences)
+
     companion object {
         private const val TAG = "SafeBandApiClient"
         private const val TIMEOUT_MS = 10000
@@ -38,6 +40,11 @@ class SafeBandApiClient(
 
     private fun getBaseUrl(): String {
         return preferences.getBackendBaseUrlDirect().trim().removeSuffix("/")
+    }
+
+    private fun shouldUseFirebase(): Boolean {
+        val url = getBaseUrl()
+        return url.startsWith("firebase", ignoreCase = true) || (url.isBlank() && firebaseClient.isAvailable())
     }
 
     private fun getAuthToken(): String? {
@@ -100,6 +107,9 @@ class SafeBandApiClient(
 
     // --- HEALTH CHECK ---
     suspend fun checkHealth(): Result<BackendHealthStatus> = withContext(Dispatchers.IO) {
+        if (shouldUseFirebase()) {
+            return@withContext firebaseClient.checkHealth()
+        }
         val start = System.currentTimeMillis()
         val result = executeRequest("/api/v1/health", "GET", requiresAuth = false)
         val latency = System.currentTimeMillis() - start
@@ -123,6 +133,9 @@ class SafeBandApiClient(
 
     // --- GOOGLE AUTHENTICATION ---
     suspend fun authenticateWithGoogle(idToken: String): Result<BackendAuthResult> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.authenticateWithGoogle(idToken)
+        }
         val body = JSONObject().put("idToken", idToken).toString()
         val res = executeRequest("/api/v1/auth/google", "POST", body, requiresAuth = false)
         return if (res.isSuccess) {
@@ -156,6 +169,9 @@ class SafeBandApiClient(
         allergies: String?,
         pairedDeviceId: String?
     ): Result<String> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.createChildProfile(childName, age, bloodType, phone, medicalNotes, allergies, pairedDeviceId)
+        }
         val body = JSONObject().apply {
             put("childName", childName)
             put("age", age ?: "")
@@ -175,6 +191,9 @@ class SafeBandApiClient(
     }
 
     suspend fun listChildren(): Result<List<JSONObject>> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.listChildren()
+        }
         val res = executeRequest("/api/v1/children", "GET")
         return if (res.isSuccess) {
             try {
@@ -198,6 +217,9 @@ class SafeBandApiClient(
         seq: Long,
         batteryPct: Int
     ): Result<Boolean> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.uploadLocation(childId, deviceId, latitude, longitude, accuracyMeters, seq, batteryPct)
+        }
         val body = JSONObject().apply {
             put("childId", childId)
             put("deviceId", deviceId)
@@ -214,6 +236,9 @@ class SafeBandApiClient(
     }
 
     suspend fun getLatestChildLocation(childId: String): Result<JSONObject?> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.getLatestChildLocation(childId)
+        }
         val res = executeRequest("/api/v1/locations/children/$childId/latest", "GET")
         return if (res.isSuccess) {
             try {
@@ -233,6 +258,9 @@ class SafeBandApiClient(
         longitude: Double,
         radiusMeters: Float
     ): Result<String> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.createGeofenceZone(childId, name, latitude, longitude, radiusMeters)
+        }
         val body = JSONObject().apply {
             put("childId", childId)
             put("name", name)
@@ -256,6 +284,9 @@ class SafeBandApiClient(
         lon: Double,
         acc: Float
     ): Result<Boolean> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.reportGeofenceExit(childId, zoneId, lat, lon, acc)
+        }
         val body = JSONObject().apply {
             put("childId", childId)
             put("zoneId", zoneId)
@@ -279,6 +310,9 @@ class SafeBandApiClient(
         acc: Float? = null,
         addressText: String? = null
     ): Result<String> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.reportEmergencyIncident(childId, deviceId, incidentType, riskLevel, lat, lon, acc, addressText)
+        }
         val body = JSONObject().apply {
             put("childId", childId)
             put("deviceId", deviceId)
@@ -311,6 +345,9 @@ class SafeBandApiClient(
         rssi: Int,
         hopCount: Int = 1
     ): Result<Boolean> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.uploadRelayObservation(incidentId, relayDeviceId, latitude, longitude, accuracyMeters, rssi, hopCount)
+        }
         val body = JSONObject().apply {
             put("incidentId", incidentId)
             put("relayDeviceId", relayDeviceId)
@@ -328,6 +365,9 @@ class SafeBandApiClient(
 
     // --- PAIRING & PROVISIONING ---
     suspend fun createPairingSession(childId: String, deviceId: String): Result<JSONObject> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.createPairingSession(childId, deviceId)
+        }
         val body = JSONObject().apply {
             put("childId", childId)
             put("deviceId", deviceId)
@@ -339,6 +379,9 @@ class SafeBandApiClient(
     }
 
     suspend fun completePairingSession(sessionId: String, challengeResponse: String): Result<JSONObject> {
+        if (shouldUseFirebase()) {
+            return firebaseClient.completePairingSession(sessionId, challengeResponse)
+        }
         val body = JSONObject().apply {
             put("challengeResponse", challengeResponse)
         }.toString()

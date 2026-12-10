@@ -200,12 +200,14 @@ class EmergencyRelayManager(
 
         // 2. Resolve parent node / backend endpoint configuration
         val baseUrl = preferences.getBackendBaseUrlDirect().trim().removeSuffix("/")
-        val endpointUrl = if (baseUrl.isNotBlank()) {
-            "$baseUrl/api/v1/relay/observations"
-        } else {
-            val parentIp = preferences.getParentNodeIpDirect().ifEmpty { "127.0.0.1" }
-            val parentPort = preferences.getParentNodePortDirect()
-            "http://$parentIp:$parentPort/api/relay/alert"
+        val endpointUrl = when {
+            baseUrl.startsWith("firebase", ignoreCase = true) -> "firebase://cloud/relay_observations"
+            baseUrl.isNotBlank() -> "$baseUrl/api/v1/relay/observations"
+            else -> {
+                val parentIp = preferences.getParentNodeIpDirect().ifEmpty { "127.0.0.1" }
+                val parentPort = preferences.getParentNodePortDirect()
+                "http://$parentIp:$parentPort/api/relay/alert"
+            }
         }
 
         // 3. Create persistent Room forwarding record (Strict Privacy: NO Child PII stored)
@@ -327,6 +329,26 @@ class EmergencyRelayManager(
     }
 
     suspend fun dispatchRelayPayload(record: RelayForwardingRecord): Boolean {
+        if (record.targetEndpoint.startsWith("firebase", ignoreCase = true)) {
+            val firebaseClient = com.example.network.FirebaseBackendClient(preferences)
+            val res = firebaseClient.uploadRelayObservation(
+                incidentId = record.incidentId,
+                relayDeviceId = record.deviceId,
+                latitude = record.relayLatitude ?: 0.0,
+                longitude = record.relayLongitude ?: 0.0,
+                accuracyMeters = record.relayAccuracy ?: 15.0f,
+                rssi = -65,
+                hopCount = 1
+            )
+            return if (res.isSuccess) {
+                val now = System.currentTimeMillis()
+                relayForwardingDao.markDeliveredBackend(record.id, now, "FIREBASE-ACK-$now")
+                true
+            } else {
+                relayForwardingDao.updateAttempt(record.id, "QUEUED", System.currentTimeMillis())
+                false
+            }
+        }
         return withContext(Dispatchers.IO) {
             val jsonPayload = createRelayPayloadJson(
                 broadcastId = record.deviceId,

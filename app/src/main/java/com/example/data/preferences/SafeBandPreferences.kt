@@ -92,7 +92,7 @@ class SafeBandPreferences(private val context: Context) {
         private var cachedParentNodeAuthToken: String = "SB-TOKEN-SECURE"
 
         @Volatile
-        private var cachedBackendBaseUrl: String = "http://10.0.2.2:8080"
+        private var cachedBackendBaseUrl: String = "firebase://cloud"
 
         @Volatile
         private var cachedBackendAccessToken: String? = null
@@ -119,7 +119,7 @@ class SafeBandPreferences(private val context: Context) {
     }
 
     val backendBaseUrl: Flow<String> = context.dataStore.data.map { preferences ->
-        val url = preferences[KEY_BACKEND_BASE_URL] ?: "http://10.0.2.2:8080"
+        val url = preferences[KEY_BACKEND_BASE_URL] ?: "firebase://cloud"
         cachedBackendBaseUrl = url
         url
     }

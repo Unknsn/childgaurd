@@ -930,8 +930,8 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = editingUrl,
                         onValueChange = { editingUrl = it },
-                        label = { Text("Backend / Cloudflare Tunnel URL") },
-                        placeholder = { Text("https://xxxx.trycloudflare.com or http://10.0.2.2:8080") },
+                        label = { Text("Backend / Firebase URL") },
+                        placeholder = { Text("firebase://cloud or https://xxxx.cloudfunctions.net/api") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = SafeBandShapes.medium
@@ -939,8 +939,16 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(SafeBandSpacing.sm))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        OutlinedButton(onClick = {
+                            editingUrl = "firebase://cloud"
+                            viewModel.updateBackendBaseUrl("firebase://cloud")
+                            isEditingBackendUrl = false
+                        }) {
+                            Text("Use Firebase")
+                        }
+                        Row {
                         OutlinedButton(onClick = {
                             editingUrl = backendBaseUrl
                             isEditingBackendUrl = false
@@ -956,6 +964,7 @@ fun SettingsScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = SafeBandColor.PrimaryBrand)
                         ) {
                             Text("Save & Connect")
+                        }
                         }
                     }
                 } else {

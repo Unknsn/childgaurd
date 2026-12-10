@@ -32,3 +32,6 @@ hs_err_*.log
 replay_*.log
 .pio/
 .vscode/
+node_modules/
+.firebase/
+app/google-services.json

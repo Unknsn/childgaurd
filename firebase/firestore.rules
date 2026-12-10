@@ -1,0 +1,62 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Health check ping document (read-only)
+    match /_health/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Parent user profiles
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Child profiles & latest telemetry snapshot
+    match /children/{childId} {
+      allow read: if true;
+      allow create, update: if true;
+      allow delete: if isSignedIn() && resource.data.parentId == request.auth.uid;
+    }
+
+    // 1-minute GPS location telemetry from child device
+    match /locations/{locationId} {
+      allow create: if true;
+      allow read: if true;
+      allow update, delete: if isSignedIn();
+    }
+
+    // Geofence safe zones
+    match /geofences/{geofenceId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    // Emergency incidents (SOS, Hardware Tamper, Geofence Exit)
+    match /incidents/{incidentId} {
+      allow create: if true;
+      allow read: if true;
+      allow update: if isSignedIn();
+      allow delete: if false;
+    }
+
+    // Emergency-only community bystander relay observations (Zero Child PII)
+    // Must allow unauthenticated creation so any bystander smartphone can relay an SOS/Tamper beacon
+    match /relay_observations/{observationId} {
+      allow create: if true;
+      allow read: if isSignedIn();
+      allow update, delete: if false;
+    }
+
+    // Parent-child-ESP32 pairing sessions
+    match /pairing_sessions/{sessionId} {
+      allow read, write: if true;
+    }
+  }
+}
