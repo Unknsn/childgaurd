@@ -35,3 +35,4 @@ replay_*.log
 node_modules/
 .firebase/
 app/google-services.json
+*-debug.log
