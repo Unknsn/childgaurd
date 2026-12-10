@@ -390,4 +390,20 @@ class SafeBandApiClient(
             try { Result.success(JSONObject(res.getOrThrow())) } catch (e: Exception) { Result.failure(e) }
         } else Result.failure(res.exceptionOrNull() ?: Exception("Complete pairing session failed"))
     }
+
+    suspend fun publishPairingChallenge(challenge: com.example.data.local.ProvisioningChallengeEntity): Result<Boolean> {
+        return if (shouldUseFirebase()) {
+            firebaseClient.publishPairingChallenge(challenge)
+        } else {
+            Result.success(false)
+        }
+    }
+
+    suspend fun claimRemotePairingChallenge(code: String, childName: String): com.example.core.device.ProvisioningResult {
+        return if (shouldUseFirebase()) {
+            firebaseClient.claimRemotePairingChallenge(code, childName)
+        } else {
+            com.example.core.device.ProvisioningResult.InvalidCode("Invalid pairing code")
+        }
+    }
 }

@@ -227,13 +227,23 @@ class SafeBandViewModel(application: Application) : AndroidViewModel(application
             val parentId = currentUser.value?.userId ?: "PARENT-LOCAL"
             val challenge = provisioningManager.createPairingChallenge(childDeviceId, parentId)
             _activePairingChallenge.value = challenge
+            preferences.setAssociatedChildId(challenge.childDeviceId)
+            apiClient.publishPairingChallenge(challenge)
         }
     }
 
     fun claimChildPairingCode(code: String, childName: String, onResult: (ProvisioningResult) -> Unit) {
         viewModelScope.launch {
-            val res = provisioningManager.verifyAndClaimChallenge(code, childName)
+            var res = provisioningManager.verifyAndClaimChallenge(code, childName)
+            if (res is ProvisioningResult.InvalidCode && res.message == "Invalid pairing code") {
+                val remoteRes = apiClient.claimRemotePairingChallenge(code, childName)
+                if (remoteRes is ProvisioningResult.Success) {
+                    repository.savePairedChild(remoteRes.pairedChild)
+                }
+                res = remoteRes
+            }
             if (res is ProvisioningResult.Success) {
+                preferences.setAssociatedChildId(res.pairedChild.deviceId)
                 repository.setDeviceId(res.pairedChild.deviceId)
                 repository.setAppMode(AppMode.CHILD)
             }
@@ -516,6 +526,16 @@ class SafeBandViewModel(application: Application) : AndroidViewModel(application
         AccessController.enforce(currentRole.value, Permission.MANAGE_CHILDREN, "Pair new child")
         viewModelScope.launch {
             repository.savePairedChild(child)
+            preferences.setAssociatedChildId(child.deviceId)
+            apiClient.createChildProfile(
+                childName = child.childName,
+                age = child.age,
+                bloodType = child.bloodType,
+                phone = child.primaryGuardianPhone,
+                medicalNotes = null,
+                allergies = null,
+                pairedDeviceId = child.deviceId
+            )
         }
     }
 

@@ -1,6 +1,9 @@
 package com.example.network
 
 import android.util.Log
+import com.example.core.device.ProvisioningResult
+import com.example.data.local.PairedChild
+import com.example.data.local.ProvisioningChallengeEntity
 import com.example.data.preferences.SafeBandPreferences
 import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
@@ -32,6 +35,9 @@ class FirebaseBackendClient(
     companion object {
         private const val TAG = "FirebaseBackendClient"
         const val FIREBASE_MODE_URL = "firebase://cloud"
+        const val FIREBASE_EMULATOR_URL = "firebase://emulator"
+        @Volatile
+        private var emulatorConfiguredHost: String? = null
     }
 
     private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
@@ -55,10 +61,31 @@ class FirebaseBackendClient(
         }
     }
 
+    private fun configureEmulatorIfNeeded(db: FirebaseFirestore?, auth: FirebaseAuth?) {
+        val url = preferences.getBackendBaseUrlDirect().trim()
+        if (!url.startsWith("firebase://emulator", ignoreCase = true)) return
+        val host = url.removePrefix("firebase://emulator").removePrefix(":").trim().ifEmpty { "10.0.2.2" }
+        if (emulatorConfiguredHost == host) return
+        synchronized(this) {
+            if (emulatorConfiguredHost == host) return
+            try {
+                db?.useEmulator(host, 8081)
+                auth?.useEmulator(host, 9099)
+                emulatorConfiguredHost = host
+                Log.i(TAG, "Configured Firebase Emulator at $host (Firestore:8081, Auth:9099)")
+            } catch (e: IllegalStateException) {
+                // Already started/configured; safe to ignore
+                emulatorConfiguredHost = host
+            }
+        }
+    }
+
     private fun firestoreOrNull(): FirebaseFirestore? {
         return try {
             FirebaseApp.getInstance()
-            FirebaseFirestore.getInstance()
+            val db = FirebaseFirestore.getInstance()
+            configureEmulatorIfNeeded(db, null)
+            db
         } catch (_: Exception) {
             null
         }
@@ -67,7 +94,9 @@ class FirebaseBackendClient(
     private fun authOrNull(): FirebaseAuth? {
         return try {
             FirebaseApp.getInstance()
-            FirebaseAuth.getInstance()
+            val auth = FirebaseAuth.getInstance()
+            configureEmulatorIfNeeded(null, auth)
+            auth
         } catch (_: Exception) {
             null
         }
@@ -85,7 +114,7 @@ class FirebaseBackendClient(
             Result.success(
                 BackendHealthStatus(
                     status = "UP (Firebase)",
-                    version = "4.0.2-firebase",
+                    version = "4.1.0-firebase",
                     latencyMs = latency
                 )
             )
@@ -97,7 +126,7 @@ class FirebaseBackendClient(
                 Result.success(
                     BackendHealthStatus(
                         status = "UP (Firebase)",
-                        version = "4.0.2-firebase",
+                        version = "4.1.0-firebase",
                         latencyMs = latency
                     )
                 )
@@ -433,6 +462,89 @@ class FirebaseBackendClient(
             Result.success(JSONObject(update))
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    suspend fun publishPairingChallenge(challenge: ProvisioningChallengeEntity): Result<Boolean> = withContext(Dispatchers.IO) {
+        val db = firestoreOrNull()
+            ?: return@withContext Result.failure(IllegalStateException("FirebaseFirestore not initialized"))
+        try {
+            val payload = hashMapOf(
+                "challengeId" to challenge.challengeId,
+                "childDeviceId" to challenge.childDeviceId,
+                "oneTimeCode" to challenge.oneTimeCode,
+                "expiresAt" to challenge.expiresAt,
+                "status" to challenge.status,
+                "parentUserId" to challenge.parentUserId,
+                "createdAt" to Instant.now().toString()
+            )
+            db.collection("pairing_sessions").document(challenge.oneTimeCode).set(payload).awaitResult()
+            Result.success(true)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to publish pairing challenge to Firestore: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimRemotePairingChallenge(code: String, childName: String): ProvisioningResult = withContext(Dispatchers.IO) {
+        val db = firestoreOrNull()
+            ?: return@withContext ProvisioningResult.InvalidCode("Invalid pairing code (offline)")
+        val cleanCode = code.trim().filter { it.isDigit() }
+        if (cleanCode.length != 6) {
+            return@withContext ProvisioningResult.InvalidCode("Pairing code must be 6 digits")
+        }
+        return@withContext try {
+            val docRef = db.collection("pairing_sessions").document(cleanCode)
+            val snap = docRef.get().awaitResult()
+            if (!snap.exists()) {
+                return@withContext ProvisioningResult.InvalidCode("Invalid pairing code")
+            }
+            val status = snap.getString("status") ?: "PENDING"
+            val expiresAt = snap.getLong("expiresAt") ?: 0L
+            val childDeviceId = snap.getString("childDeviceId") ?: "EP-$cleanCode"
+            val parentUserId = snap.getString("parentUserId") ?: "PARENT-FIREBASE"
+            val now = System.currentTimeMillis()
+            if (expiresAt < now) {
+                docRef.set(mapOf("status" to "EXPIRED"), SetOptions.merge()).awaitResult()
+                return@withContext ProvisioningResult.Expired("Challenge code has expired")
+            }
+            if (status != "PENDING") {
+                return@withContext ProvisioningResult.InvalidCode("Pairing code has already been used")
+            }
+
+            docRef.set(
+                mapOf(
+                    "status" to "CLAIMED",
+                    "claimedAt" to now,
+                    "childName" to childName
+                ),
+                SetOptions.merge()
+            ).awaitResult()
+
+            db.collection("children").document(childDeviceId).set(
+                mapOf(
+                    "id" to childDeviceId,
+                    "parentId" to parentUserId,
+                    "childName" to childName,
+                    "pairedDeviceId" to childDeviceId,
+                    "status" to "PAIRED",
+                    "updatedAt" to Instant.now().toString()
+                ),
+                SetOptions.merge()
+            ).awaitResult()
+
+            val pairedChild = PairedChild(
+                deviceId = childDeviceId,
+                childName = childName,
+                age = "8",
+                bloodType = "O+",
+                primaryGuardianPhone = "+91 98765 43210",
+                isPhysicalEsp32 = childDeviceId.startsWith("EP-") || childDeviceId.startsWith("T2")
+            )
+            ProvisioningResult.Success(pairedChild)
+        } catch (e: Exception) {
+            Log.e(TAG, "Remote pairing claim failed: ${e.message}")
+            ProvisioningResult.Error(e)
         }
     }
 }

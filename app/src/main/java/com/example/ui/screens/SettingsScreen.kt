@@ -930,8 +930,8 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = editingUrl,
                         onValueChange = { editingUrl = it },
-                        label = { Text("Backend / Firebase URL") },
-                        placeholder = { Text("firebase://cloud or https://xxxx.cloudfunctions.net/api") },
+                        label = { Text("Firebase Mode / Endpoint URL") },
+                        placeholder = { Text("firebase://cloud or firebase://emulator") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = SafeBandShapes.medium
@@ -941,12 +941,22 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        OutlinedButton(onClick = {
-                            editingUrl = "firebase://cloud"
-                            viewModel.updateBackendBaseUrl("firebase://cloud")
-                            isEditingBackendUrl = false
-                        }) {
-                            Text("Use Firebase")
+                        Row {
+                            OutlinedButton(onClick = {
+                                editingUrl = "firebase://cloud"
+                                viewModel.updateBackendBaseUrl("firebase://cloud")
+                                isEditingBackendUrl = false
+                            }) {
+                                Text("Cloud")
+                            }
+                            Spacer(modifier = Modifier.width(SafeBandSpacing.xs))
+                            OutlinedButton(onClick = {
+                                editingUrl = "firebase://emulator"
+                                viewModel.updateBackendBaseUrl("firebase://emulator")
+                                isEditingBackendUrl = false
+                            }) {
+                                Text("Emulator")
+                            }
                         }
                         Row {
                         OutlinedButton(onClick = {

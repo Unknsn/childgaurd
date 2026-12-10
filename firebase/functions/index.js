@@ -34,7 +34,7 @@ app.get(["/api/v1/health", "/health"], (req, res) => {
   res.json({
     status: "UP",
     service: "SafeBand Guardian Firebase Backend",
-    version: "4.0.2",
+    version: "4.1.0",
     provider: "FIREBASE",
     timestamp: new Date().toISOString()
   });
